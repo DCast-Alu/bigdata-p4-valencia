@@ -1,0 +1,12 @@
+# P4 Valencia: recolector de datos abiertos
+# Instalar con: crontab recolector/crontab.txt   (reemplaza el crontab del usuario)
+# minuto hora día-mes mes día-semana  comando
+
+# estado: cambia cada ~3 min en origen; cada 15 min es un compromiso entre detalle y volumen (96 capturas/día)
+*/15 * * * *  cd /Users/diegoc/bigdata/bigdata-p4-valencia && .venv/bin/python recolector/recolector.py estado >> logs/recolector.log 2>&1
+
+# espiras, tramos, aire y meteo: una foto por hora (24/día); minuto 5 para dar margen a la publicación del dato
+5 * * * *     cd /Users/diegoc/bigdata/bigdata-p4-valencia && .venv/bin/python recolector/recolector.py espiras tramos aire meteo >> logs/recolector.log 2>&1
+
+# aemet: cada respuesta trae las últimas ~24 h; cada 6 h cubre fallos sin gastar cuota (429)
+10 */6 * * *  cd /Users/diegoc/bigdata/bigdata-p4-valencia && .venv/bin/python recolector/recolector.py aemet >> logs/recolector.log 2>&1

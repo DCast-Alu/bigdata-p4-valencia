@@ -1,0 +1,33 @@
+# Datos y credenciales
+data/raw/
+data/exploracion/
+data/*.csv
+data/*.json
+.env
+*.pem
+
+# Logs de cron
+logs/*.log
+
+# Entornos Python
+.venv/
+__pycache__/
+*.pyc
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Docker
+docker-volumes/
+
+# MkDocs
+site/
+
+# Mac
+.DS_Store
+
+# Editor
+.vscode/
+
+# Notas de IA (local)
+IA/

@@ -1,0 +1,19 @@
+# Copia del compose de NiFi montado en clase (~/nifi-docker/compose.yaml), que es el que
+# se ejecuta. El enunciado propone 1.28.1; en clase se usó la 2.10.0.
+# La salida del flujo P4 queda en ./datos/p4_espiras y se copia después a data/raw/nifi/.
+services:
+  nifi:
+    image: apache/nifi:2.10.0
+    container_name: bigdata-nifi
+    ports:
+      - "8443:8443"
+    environment:
+      # Credenciales en .env (fuera de Git); ver .env.example
+      - SINGLE_USER_CREDENTIALS_USERNAME=${NIFI_USERNAME}
+      - SINGLE_USER_CREDENTIALS_PASSWORD=${NIFI_PASSWORD}
+    volumes:
+      - nifi-data:/opt/nifi/nifi-current/conf
+      - ./datos:/opt/nifi/datos
+
+volumes:
+  nifi-data:
