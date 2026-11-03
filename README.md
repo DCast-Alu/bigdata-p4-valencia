@@ -7,21 +7,29 @@ Ingesta batch de datos abiertos de **tráfico, calidad del aire y meteorología*
 ## Arquitectura
 
 ```mermaid
-graph LR
-    subgraph Fuentes
-        G1[Geoportal · Tráfico<br/>capas 208 · 188 · 192]
-        G2[Geoportal · Medio Ambiente<br/>capas 156 · 157]
-        A[AEMET OpenData<br/>estación 8416]
-        C[CKAN opendata.vlci<br/>histórico aire 2016–2022]
-    end
-    CRON([cron]) --> R
-    G1 --> R[recolector/recolector.py]
-    G2 --> R
-    A -- API key · 2 pasos --> R
-    C --> H[ingesta/historico_aire.py<br/>carga única]
-    R --> P[(data/raw/&lt;fuente&gt;/fecha=AAAA-MM-DD/*.parquet)]
-    R --> L[(data/raw/_registro/ejecuciones.csv)]
-    H --> PH[(data/raw/calidad_aire/historico/)]
+flowchart LR
+    REC["recolector.py<br/>cron · MacBook Air 2013"]
+
+    REC -->|consulta paginada| GEO["Geoportal<br/>espiras · tramos · estado · aire · meteo"]
+    REC -->|api_key · 2 peticiones| AEM["AEMET<br/>estación 8416"]
+    REC -->|escribe| PAR[("&lt;fuente&gt;/fecha=AAAA-MM-DD/<br/>*.parquet")]
+    REC -->|anota| LOG[("_registro/ejecuciones.csv")]
+
+    PAR -->|pendrive + rsync| DR[("data/raw en el repositorio")]
+    LOG -->|se fusiona| DR
+
+    HIS["historico_aire.py<br/>carga única"] -->|datastore_search| CK["CKAN opendata.vlci"]
+    HIS --->|escribe| DR
+
+    classDef script fill:#4f6bed,stroke:#2b3fa8,stroke-width:2px,color:#ffffff
+    classDef fuente fill:#f5a524,stroke:#b5730a,stroke-width:2px,color:#1f1f1f
+    classDef fichero fill:#d7f0dd,stroke:#2f8f4e,stroke-width:2px,color:#1f1f1f
+    classDef destino fill:#2f8f4e,stroke:#1d5e32,stroke-width:3px,color:#ffffff
+
+    class REC,HIS script
+    class GEO,AEM,CK fuente
+    class PAR,LOG fichero
+    class DR destino
 ```
 
 ## Estructura del repositorio
