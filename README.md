@@ -15,11 +15,14 @@ flowchart LR
     REC -->|escribe| PAR[("&lt;fuente&gt;/fecha=AAAA-MM-DD/<br/>*.parquet")]
     REC -->|anota| LOG[("_registro/ejecuciones.csv")]
 
-    PAR -->|pendrive + rsync| DR[("data/raw en el repositorio")]
-    LOG -->|se fusiona| DR
+    PAR -->|rsync · actualizar_raw.sh| DR[("data/raw en el repositorio")]
+    LOG -->|fusionar_registro.py| DR
 
     HIS["historico_aire.py<br/>carga única"] -->|datastore_search| CK["CKAN opendata.vlci"]
     HIS --->|escribe| DR
+
+    DR -->|subir_raw.py · incremental| MIN[("MinIO · s3://datalake<br/>raw/urbano/…")]
+    MIN -->|medir_huecos.py| HU[("docs/huecos_p4.md / .csv")]
 
     classDef script fill:#4f6bed,stroke:#2b3fa8,stroke-width:2px,color:#ffffff
     classDef fuente fill:#f5a524,stroke:#b5730a,stroke-width:2px,color:#1f1f1f
@@ -28,8 +31,8 @@ flowchart LR
 
     class REC,HIS script
     class GEO,AEM,CK fuente
-    class PAR,LOG fichero
-    class DR destino
+    class PAR,LOG,HU fichero
+    class DR,MIN destino
 ```
 
 ## Estructura del repositorio
@@ -43,8 +46,18 @@ recolector/                # ingesta PROGRAMADA (cron): fotos periódicas del Ge
 └── crontab.txt            #   frecuencia de cada fuente
 ingesta/                   # ingesta PUNTUAL: se ejecuta una sola vez
 └── historico_aire.py      #   histórico horario de calidad del aire 2016–2022 (CKAN)
-docker-compose.yml         # Apache NiFi (ampliación: la captura de espiras como flujo)
+docker-compose.yml         # NiFi (ampliación del Bloque 1), MinIO y cliente mc (Bloque 3)
 nifi/                      # definición del flujo NiFi exportada (.json)
+
+# --- Data Lake (Bloque 3) --------------------------------------------------------------------
+datalake/
+├── comun.py               #   cliente boto3 de MinIO y comprobaciones comunes
+├── verificar_conexion.py  #   práctica 06: lista buckets, escribe y lee raw/test/hola.txt
+├── subir_raw.py           #   data/raw/ → s3://datalake/raw/urbano/ (incremental, nunca sobrescribe)
+├── fusionar_registro.py   #   fusiona el ejecuciones.csv del servidor con el local
+├── actualizar_raw.sh      #   rsync desde el servidor + fusión del registro + subir_raw.py
+└── medir_huecos.py        #   capturas correctas frente a esperadas por fuente y día
+docs/                      # huecos_p4.md / huecos_p4.csv y capturas (docs/img/)
 
 # --- Datos y ejecución -----------------------------------------------------------------------
 data/raw/                  # datos crudos del pipeline, en Parquet particionado (fuera de Git)
@@ -68,6 +81,13 @@ cp .env.example .env                       # rellenar AEMET_API_KEY (gratuita en
 python recolector/recolector.py espiras tramos estado aire meteo aemet
 python ingesta/historico_aire.py           # carga única del histórico de aire
 docker compose up -d nifi                  # NiFi en https://localhost:8443/nifi (credenciales del .env)
+
+# Data Lake (Bloque 3). MINIO_PASSWORD en .env, la misma que en el P1.
+docker compose up -d minio                 # solo si bigdata-minio no está ya arrancado desde el P1
+python datalake/verificar_conexion.py
+datalake/actualizar_raw.sh                 # rsync (si ORIGEN_RAW_P4 está en .env) + fusión + subida
+python datalake/medir_huecos.py            # genera docs/huecos_p4.md y docs/huecos_p4.csv
+docker compose run --rm mc tree local/datalake
 ```
 
 ---
@@ -141,6 +161,12 @@ El crontab está versionado en [`recolector/crontab.txt`](recolector/crontab.txt
 - **Ajuste del 29/10:** al principio `tramos` iba cada 15 min. Se pasó a una vez por hora para que cuadrara con las capturas que espera el Bloque 3 (24/día para espiras, tramos, aire y meteo; 96 para estado; 4 para AEMET). Las capturas de `tramos` hechas cada 15 min antes del cambio se han conservado.
 - **Prueba:** antes de instalarlo se probó una línea `* * * * *` con `meteo`, que generó una captura por minuto, apuntada en el registro.
 
+**Recogida en el Mac dedicado** (del 2/11/2026 09:45 UTC al 4/12/2026 14:00 UTC, último dato sincronizado el 5/12/2026; la recogida sigue en marcha):
+
+- **6.307 ejecuciones**, 6.285 correctas y **22 fallidas**. No se perdió ninguna ejecución por paradas del equipo: todas las que tocaban según el crontab están en el registro, y los 22 huecos son fallos de la fuente que el recolector registró (`ok=0` y el error) sin cortar al resto.
+- En total, entre las dos máquinas: **7.023 ejecuciones** del 29/10 al 4/12 y **28 días completos** de las 6 fuentes. El detalle por día está en [Huecos de la recogida](#huecos-de-la-recogida) (Bloque 3).
+- Los datos se traen al equipo de trabajo con `datalake/actualizar_raw.sh` (rsync por SSH o desde un pendrive, y fusión del registro). La última sincronización fue el 5/12/2026.
+
 #### Carga del histórico de aire 2016–2022
 
 ```bash
@@ -172,6 +198,7 @@ Problemas detectados, que se dejan tal cual para el Bloque 4:
 - **Calidad del aire:** no todas las estaciones miden todos los contaminantes. Boulevar Sur y Viveros no dan PM10 ni PM2.5, y 5 de las 11 estaciones no dan `o3` ni `so2`. Las agregaciones tendrán que ignorar los nulos.
 - **AEMET:** la codificación puede ser ISO-8859-15 en lugar de UTF-8 (se prueba UTF-8 y, si falla, latin-1), y los errores llegan dentro del JSON (`estado ≠ 200`) aunque el HTTP sea 200.
 - **ArcGIS:** también devuelve los errores con HTTP 200 y un campo `error`, así que el recolector lo comprueba de forma explícita.
+- **Geoportal, fallos recurrentes (29/10–4/12):** los sábados 31/10, 7/11, 14/11 y 21/11, a las **23:05 UTC** (00:05 en Valencia), las cuatro capas horarias (`espiras`, `tramos`, `aire` y `meteo`) devolvieron a la vez `400 Failed to execute query`. Que se repita a la misma hora cada semana apunta a una tarea de mantenimiento del Geoportal. El domingo 22/11 a las 16:05 UTC se repitió el mismo error, esta vez fuera de ese patrón. La capa `estado` falló 5 veces el 11/11 entre las 09:45 y las 13:45 UTC (tres `500 Error performing query operation` y dos conexiones cerradas por el servidor sin respuesta) y una vez el 25/11 a las 20:45 UTC (no se pudo conectar con `geoportal.valencia.es`). En todos los casos la captura siguiente fue bien. Los errores de conexión se reintentan 3 veces dentro de la misma ejecución (esperando 10 s y 20 s), y aun así fallaron. Los errores de ArcGIS llegan con HTTP 200 y el error dentro del JSON, así que no se reintentan. En los dos casos el hueco queda registrado y se tratará en el Bloque 4.
 
 #### Ampliación: Apache NiFi
 
@@ -205,3 +232,243 @@ InvokeHTTP → EvaluateJsonPath → SplitJson → UpdateAttribute → PutFile
 | Formato de salida | 1 Parquet por captura (~92 KB para las 1.211 espiras), con esquema y `captura_utc`. | 1.211 JSON por captura (~4,7 MB en disco), sin columna de captura salvo en el nombre. Habría que añadir un procesador de conversión (p. ej. `ConvertRecord`) para llegar a Parquet. |
 
 **Conclusión:** para esta práctica, el script con cron es la opción adecuada: es ligero, cabe en un equipo modesto siempre encendido, se versiona bien y una sola función cubre todas las fuentes. NiFi compensa cuando hay muchos flujos distintos que vigilar en vivo, o cuando lo opera alguien que no programa, y siempre que haya un servidor con recursos para mantenerlo.
+
+---
+
+### Bloque 3 · Data Lake en MinIO
+
+Prácticas [06 · Despliegue de MinIO](https://luisgarciabonifaz.github.io/BigData/bloque-03-datalakes/06-practica-despliegue-minio/) y [07 · Data Lake de P1 y P4](https://luisgarciabonifaz.github.io/BigData/bloque-03-datalakes/07-practica-datalake-p1-p4/), parte B. Las zonas y el particionado siguen el apartado [05](https://luisgarciabonifaz.github.io/BigData/bloque-03-datalakes/05-zonas-particionado/).
+
+#### Despliegue (práctica 06)
+
+El Data Lake es **uno solo para el P1 y el P4** (y también lo usa el P2): el mismo contenedor `bigdata-minio` y el mismo bucket `datalake`. Cada proyecto escribe en su prefijo: el P1 en `raw/itaca/`, `trusted/itaca/` y `lakehouse/itaca/`; el P2 en `…/itaca-bd/`; el P4 solo en `raw/urbano/`. Los dos `docker-compose.yml` declaran los mismos servicios, con nombres fijos para el contenedor, el volumen (`bigdata-minio-data`) y la red (`bigdata-net`), así que da igual desde qué proyecto se arranque.
+
+| Enunciado | Hecho | Motivo |
+|---|---|---|
+| `image: minio/minio:latest` | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` | MinIO retiró `minio/minio` y `minio/mc` de Docker Hub en septiembre de 2026 (por eso el profesor avisó de que `latest` era errónea). Se usa el fork comunitario `pgsty/minio`, con versión fijada, que admite las mismas variables y el mismo `command`. |
+| `mc alias set local ...` con `mc` instalado | Servicio `mc` (`pgsty/mc:RELEASE.2026-11-12T00-00-00Z`, perfil `herramientas`): `docker compose run --rm mc <comando>` | El binario oficial ya no se puede descargar. El alias `local` llega por la variable `MC_HOST_local`, así que la contraseña no se guarda en ningún fichero. Para escribir los comandos como en el enunciado: `mc() { docker compose run --rm mc "$@"; }`. |
+| `docker compose up -d minio` | Solo si `bigdata-minio` no está ya en marcha | Si ya se arrancó desde el P1, levantarlo desde el P4 da un conflicto de nombre, y no hace falta porque es el mismo contenedor con los mismos datos. Al usar la red y el volumen desde el otro proyecto, Compose avisa con «exists but was not created for project». Es esperado: no se pone `external: true` para que cualquiera de los dos proyectos los pueda crear si arranca primero. |
+
+- **Contraseña:** `MINIO_ROOT_PASSWORD=${MINIO_PASSWORD}` en el compose; el valor solo está en `.env` (fuera de Git). En `.env.example`, la variable va vacía.
+- **Persistencia:** volumen `bigdata-minio-data` montado en `/data`.
+- **Verificación desde Python** ([`datalake/verificar_conexion.py`](datalake/verificar_conexion.py)): cliente boto3 como en la práctica (`endpoint_url="http://localhost:9000"`, `admin`, `signature_version="s3v4"`, `us-east-1`), creado en [`datalake/comun.py`](datalake/comun.py) para reutilizarlo en el resto de scripts. Resultado del 2/12/2026: lista `['datalake']`, escribe `raw/test/hola.txt` y lo lee de vuelta. Después se borró con `docker compose run --rm mc rm local/datalake/raw/test/hola.txt`.
+- **Errores probados:** sin `MINIO_PASSWORD`, con una contraseña incorrecta y con MinIO parado. En los tres casos sale un mensaje con la solución («¿Está arrancado? → docker compose up -d minio», «revisa MINIO_PASSWORD en .env») y código de salida 1. El detalle está en [Validación y tolerancia a errores](#validación-y-tolerancia-a-errores).
+
+**Conexión verificada desde Python** (5/12/2026): lista el bucket, escribe `raw/test/hola.txt` y lo lee de vuelta. Después se borró el objeto de prueba con `mc rm`.
+
+![verificar_conexion.py: conexión verificada](docs/img/b3-verificar-conexion.png)
+
+**Data Lake desplegado.** Consola web en http://localhost:9001 con el bucket `datalake` abierto en `raw/`. Se ven las carpetas de los tres proyectos que comparten el bucket: `urbano` (este), `itaca` (P1) e `itaca-bd` (P2). Los totales de la cabecera son de todo el bucket.
+
+![Consola de MinIO con el bucket datalake](docs/img/b3-minio-bucket.png)
+
+#### Zona raw del P4 (práctica 07, parte B)
+
+El recolector ya deja los datos en Parquet y particionados por fecha, así que la zona raw es una **copia fiel** de `data/raw/`, con la misma ruta bajo `raw/urbano/`:
+
+```
+s3://datalake/raw/urbano/
+├── _registro/ejecuciones.csv                                  registro de ejecuciones del recolector
+├── trafico/espiras/fecha=2026-10-30/espiras_20261030T000500Z.parquet
+├── trafico/tramos/fecha=AAAA-MM-DD/tramos_*.parquet
+├── trafico/estado/fecha=AAAA-MM-DD/estado_*.parquet
+├── calidad_aire/estaciones/fecha=AAAA-MM-DD/aire_*.parquet
+├── calidad_aire/historico/origen=2016_2021/part-00000…00014.parquet   carga única
+├── calidad_aire/historico/origen=2021_2022/part-00000…00006.parquet   carga única
+├── meteo/aemet/fecha=AAAA-MM-DD/aemet_*.parquet
+└── meteo/municipal/fecha=AAAA-MM-DD/meteo_*.parquet
+```
+
+| Prefijo (`raw/urbano/…`) | Particiones | Objetos | Tamaño |
+|---|---|---|---|
+| `trafico/estado` | 37 `fecha=` | 3.430 | 466 MiB |
+| `trafico/espiras` | 37 `fecha=` | 854 | 75 MiB |
+| `trafico/tramos` | 37 `fecha=` | 855 | 52 MiB |
+| `calidad_aire/estaciones` | 37 `fecha=` | 854 | 8,0 MiB |
+| `calidad_aire/historico` | 2 `origen=` | 22 | 12 MiB |
+| `meteo/municipal` | 37 `fecha=` | 860 | 4,9 MiB |
+| `meteo/aemet` | 37 `fecha=` | 144 | 1,2 MiB |
+| `_registro` | — | 1 | 329 KiB |
+| **Total** | | **7.020** | **620 MiB** |
+
+Cifras de `docker compose run --rm mc du --depth 4 local/datalake/raw/urbano` del 5/12/2026. Datos del **29/10/2026 18:49 UTC al 4/12/2026 14:00 UTC**: las capturas del Mac principal (hasta el 2/11) y las del Mac dedicado (desde el 2/11), sincronizadas el 5/12/2026 con `actualizar_raw.sh`. `estado` ocupa las tres cuartas partes porque se captura cada 15 min y cada foto tiene los 462 tramos de la red. Al ritmo actual, la zona raw crece unos 18 MB al día. `tramos` tiene 855 objetos, uno más que espiras, por las capturas cada 15 min del 29/10, antes de pasarlo a una por hora.
+
+**Particionado.** Se sigue la regla del apartado 5: se particiona por la columna que más aparece en los filtros.
+
+- **P4 → `fecha=AAAA-MM-DD`.** Las consultas del Bloque 4 y los dashboards filtran por día (o por rangos de días), y Spark descarta las particiones de los demás días sin abrirlas (*partition pruning*). Cada partición tiene 24 capturas al día (96 en `estado`): un nivel más fino (`hora=`) daría una carpeta por fichero y agravaría el problema de los *small files*. Uno más ancho (`anyo=` o `mes=`) obligaría a leer un mes entero para consultar un día.
+- **P1 → `anyo`.** Los datos de ITACA son por curso académico y se consultan por curso: no hay una dimensión diaria.
+- **Histórico de aire → `origen=`.** Es una carga única, no una serie que crezca por días. Se separa por los dos recursos del portal (`2016_2021` y `2021_2022`), que se solapan en 2021 y tienen formatos de hora distintos (ver el Bloque 1). Así se puede tratar cada uno por separado en el Bloque 4.
+- **La fecha está en UTC**, igual que `captura_utc` y que el timestamp del nombre del fichero. Una partición `fecha=` va de 00:00 a 23:59 UTC (de 01:00 a 00:59 en hora de Valencia en invierno). Así no hay días de 23 ni de 25 horas en los cambios de hora, y cada captura cae en una sola partición sin ambigüedad.
+
+**Subida incremental** ([`datalake/subir_raw.py`](datalake/subir_raw.py)). La zona raw es inmutable: solo crece, nunca se sobrescribe ni se borra.
+
+- Al empezar, lista **una vez** (con paginación) lo que ya hay bajo `raw/urbano/` y solo sube lo que falta. Los nombres llevan la hora UTC de la captura, así que la ruta identifica cada captura de forma única.
+- Si un objeto ya existe, comprueba que es idéntico (tamaño y MD5 = ETag). Si es distinto, **no lo sobrescribe**: lo registra como error y sale con código 1.
+- Histórico de aire: si ya hay objetos en `historico/origen=X/`, ese origen se ignora entero (carga única).
+- Solo sube los ficheros que siguen la estructura del recolector (`<ruta>/fecha=…/<fuente>_AAAAMMDDTHHMMSSZ.parquet`, con la fuente que corresponde a la ruta). Cualquier otro fichero se ignora con un aviso.
+- Al terminar, valida que todo lo que debía estar está en el bucket y muestra los objetos por prefijo. Tiene `--dry-run`.
+- **Decisión sobre `_registro/ejecuciones.csv`:** es la única excepción a «nunca sobrescribir», porque es un log que crece. Se **reemplaza** en el bucket, pero solo si el fichero local contiene **todas** las filas que ya había en el bucket; si no, se para y pide fusionar primero. Así nunca se pierde una ejecución registrada. Se sube el último, cuando ya están los Parquet. No se ha activado el versionado del bucket porque `datalake` es compartido con el P1, y guardaría también todas las versiones de lo que el P1 regenera en `trusted/`.
+- **Decisión sobre `data/raw/nifi/`:** los 1.211 JSON de la ampliación NiFi del Bloque 1 **no se suben** por defecto. No forman parte de la estructura del recolector que fija el enunciado y repiten la captura de espiras que ya está en Parquet. Se pueden subir con `--incluir-nifi`.
+
+**Prueba de idempotencia** (2/12/2026). Dos ejecuciones seguidas de `subir_raw.py`:
+
+```
+1.ª  Resumen: 735 nuevos ({'captura': 712, 'historico': 22, 'registro': 1}, 77.0 MB), 0 ya existentes, 1211 ignorados, 0 errores
+2.ª  Histórico origen=2016_2021 ya está en el Data Lake: se ignora (carga única)
+     Histórico origen=2021_2022 ya está en el Data Lake: se ignora (carga única)
+     Registro sin cambios (716 ejecuciones)
+     Resumen: 0 nuevos (-, 0.0 MB), 713 ya existentes, 1233 ignorados, 0 errores
+```
+
+**Subida incremental con los datos del Mac dedicado** (5/12/2026). Con el bucket ya cargado hasta el 2/11, `actualizar_raw.sh` subió solo lo que faltaba. Una segunda ejecución de `subir_raw.py` justo después no subió nada:
+
+```
+actualizar_raw.sh  Registro reemplazado (716 → 7023 ejecuciones)
+                   Resumen: 6286 nuevos ({'captura': 6285, 'registro': 1}, 572.9 MB), 712 ya existentes, 1233 ignorados, 0 errores
+                   Validación: 7020 objetos bajo s3://datalake/raw/urbano/ (649.8 MB)
+subir_raw.py       Registro sin cambios (7023 ejecuciones)
+                   Resumen: 0 nuevos (-, 0.0 MB), 6998 ya existentes, 1233 ignorados, 0 errores
+```
+
+Las 712 capturas que ya estaban no se tocaron. El histórico no se volvió a subir (carga única), y los 1.233 ignorados son los 1.211 JSON de NiFi y los 22 ficheros del histórico. La captura es la de la segunda ejecución, con 0 nuevos y el recuento de objetos por prefijo:
+
+![subir_raw.py repetido: 0 nuevos, 0 errores](docs/img/b3-subir-raw.png)
+
+Además se probó sobre una **copia** de los datos, con un prefijo temporal (`pruebas/p4/`) borrado después: llega una captura nueva → solo sube esa; una captura local modificada → error y no se sobrescribe; un registro local con una ejecución menos que el del bucket → error y no se reemplaza; un registro que crece → se reemplaza (716 → 717); un fichero fuera de la estructura → se ignora. Todos los casos están en [Validación y tolerancia a errores](#validación-y-tolerancia-a-errores).
+
+#### Automatización tras el rsync
+
+[`datalake/actualizar_raw.sh`](datalake/actualizar_raw.sh) encadena los tres pasos. En el Bloque 7 será la **primera tarea del DAG de Airflow**.
+
+1. `rsync -a --ignore-existing --exclude '_registro/'` desde el servidor del recolector a `data/raw/`. Con `--ignore-existing`, el rsync nunca pisa un fichero local.
+2. Copia aparte el `ejecuciones.csv` del servidor y lo **fusiona** con el local ([`datalake/fusionar_registro.py`](datalake/fusionar_registro.py)). No se sustituye, porque el registro local tiene ejecuciones que el del servidor no tiene (las del Mac principal, del 29/10 al 2/11). La fusión usa la clave `(captura_utc, fuente)`, es idempotente, avisa si una misma ejecución aparece con contenido distinto y escribe de forma atómica.
+3. `subir_raw.py`: sube solo lo nuevo.
+
+- El origen va en `.env`, en `ORIGEN_RAW_P4`: el Mac dedicado por SSH (`DiegoC@<nombre>.local:bigdata/bigdata-p4-valencia/data/raw`) o una carpeta local, como el pendrive (`/Volumes/PENDRIVE/raw`). Si está vacío, se salta el rsync y solo sube lo que haya en local.
+- La salida va a pantalla y a `logs/actualizar_raw.log`. Si falla un paso (por ejemplo, el origen no está accesible), se para con código ≠ 0 sin llegar a subir nada.
+- Probado con una copia idéntica de `data/raw` como origen: 0 ficheros traídos, registro sin cambios y 0 subidos.
+- **Uso real (5/12/2026):** los datos del Mac dedicado (del 2/11 al 4/12) se trajeron con un pendrive y el registro se fusionó con el local por `(captura_utc, fuente)` (716 → 7.023 ejecuciones, sin duplicados). Después, `actualizar_raw.sh` con `ORIGEN_RAW_P4` vacío hizo la subida incremental (resultado en el apartado anterior). El log queda en `logs/actualizar_raw.log`.
+
+**Cómo traer los datos del Mac dedicado (lección del 5/12).** Copiar `data/raw/` al pendrive carpeta a carpeta tardó **unas 7 horas** para unos 580 MB. El problema no es el volumen, sino el número de ficheros: unos 6.300 Parquet de 5–140 KB. En un pendrive FAT32/exFAT cada fichero obliga a escribir metadatos, y macOS puede añadir un `._fichero` oculto por cada uno. A partir de ahora se usa uno de estos dos procedimientos, por orden de preferencia (todavía no se han usado para traer datos nuevos del Mac dedicado):
+
+1. **Por red, con SSH (recomendado).** El equipo de trabajo es un portátil: en casa está en la misma red que el Mac dedicado. En el Mac dedicado se activa *Preferencias del Sistema → Compartir → Sesión remota* (solo para su usuario y solo en la red de casa, porque Big Sur ya no recibe parches). Después se pone `ORIGEN_RAW_P4=DiegoC@<nombre-del-mac>.local:bigdata/bigdata-p4-valencia/data/raw` en `.env` y se lanza `datalake/actualizar_raw.sh`. El rsync solo trae lo que falta (`--ignore-existing`): una semana son unos 130 MB. Es el flujo que plantea la práctica («rsync desde el servidor del recolector»).
+2. **Pendrive con un solo fichero.** Si no hay red común, en el Mac dedicado se empaqueta **solo lo posterior a la última sincronización** (incluido el registro) en un único `.tar`, sin gzip, porque el Parquet ya va comprimido:
+   ```bash
+   cd ~/bigdata/bigdata-p4-valencia/data/raw
+   find . -type f ! -name '.DS_Store' -newermt "2026-12-04 14:00" -print0 | tar -cf /Volumes/PENDRIVE/raw_nuevo.tar --null -T -
+   ```
+   En el equipo de trabajo se extrae en una carpeta temporal y se usa como origen, así que el rsync (sin sobrescribir), la fusión del registro y la subida funcionan igual:
+   ```bash
+   mkdir -p ~/p4_traspaso && tar -xf /Volumes/PENDRIVE/raw_nuevo.tar -C ~/p4_traspaso
+   ORIGEN_RAW_P4=~/p4_traspaso datalake/actualizar_raw.sh
+   ```
+   La fecha de `-newermt` es la de la última captura sincronizada (la da `medir_huecos.py` en su primera línea, en UTC). `-newermt` la interpreta en **hora local**, así que, si se pone la hora UTC tal cual, se cuela una hora de más (dos en verano). No pasa nada: lo que ya existe no se sobrescribe y el registro se fusiona sin duplicar.
+   *Probado en el equipo de trabajo (5/12/2026) con sus propios datos:* el `tar` de lo posterior al 4/12 10:00 (44 ficheros, registro incluido, 4 MB) tardó 0,05 s. Al extraerlo y lanzar `actualizar_raw.sh` con esa carpeta como origen: 0 ficheros traídos, «Registro sin cambios: 7023 ejecuciones», 0 nuevos en MinIO, fin OK. Era lo esperado, porque esos datos ya estaban.
+
+#### Huecos de la recogida
+
+[`datalake/medir_huecos.py`](datalake/medir_huecos.py) lee `raw/urbano/_registro/ejecuciones.csv` **desde MinIO** con pandas y cuenta, por fuente y día UTC (el mismo día que la partición `fecha=`), las ejecuciones correctas (`ok = 1`) frente a las esperadas: 24 al día para espiras, tramos, aire y meteo; 96 para estado; 4 para AEMET. Escribe [`docs/huecos_p4.md`](docs/huecos_p4.md), con la tabla `fuente | día | correctas | esperadas | % | completo` y la lista de fallos, y [`docs/huecos_p4.csv`](docs/huecos_p4.csv). Como validación, comprueba que las correctas de cada fuente y día coinciden con los Parquet de su partición en el bucket.
+
+**Resultado del 5/12/2026** (registro del 29/10 18:49 al 4/12 14:00 UTC):
+
+- 7.023 ejecuciones: **6.997 correctas y 26 fallidas**.
+- 222 combinaciones fuente × día: **188 completas**, 12 parciales (primer y último día) y **22 con huecos**.
+- De los 35 días enteros (del 30/10 al 3/12), **28 están completos en las 6 fuentes**.
+- Validación: las 222 particiones `fecha=` del bucket tienen exactamente tantos Parquet como capturas correctas hay en el registro (6.997).
+
+La tabla completa, con los 37 días, está en [`docs/huecos_p4.md`](docs/huecos_p4.md). Aquí van solo los días que **no** están completos. Los 28 restantes tienen 24/24, 96/96 y 4/4 en todas las fuentes.
+
+| día (UTC) | espiras | tramos | aire | meteo | estado | aemet | tipo |
+|---|---|---|---|---|---|---|---|
+| jue 2026-10-29 | 5/24 | 6/24 | 5/24 | 11/24 | 19/96 | 2/4 | parcial: arranque a las 18:49 UTC |
+| sáb 2026-10-31 | **23/24** | **23/24** | **23/24** | **23/24** | 96/96 | 4/4 | **hueco**: 23:05 UTC, 400 del Geoportal |
+| sáb 2026-11-07 | **23/24** | **23/24** | **23/24** | **23/24** | 96/96 | 4/4 | **hueco**: 23:05 UTC, 400 del Geoportal |
+| mié 2026-11-11 | 24/24 | 24/24 | 24/24 | 24/24 | **91/96** | 4/4 | **hueco**: `estado` 09:45, 11:30, 13:15, 13:30 y 13:45 UTC |
+| sáb 2026-11-14 | **23/24** | **23/24** | **23/24** | **23/24** | 96/96 | 4/4 | **hueco**: 23:05 UTC, 400 del Geoportal |
+| sáb 2026-11-21 | **23/24** | **23/24** | **23/24** | **23/24** | 96/96 | 4/4 | **hueco**: 23:05 UTC, 400 del Geoportal |
+| dom 2026-11-22 | **23/24** | **23/24** | **23/24** | **23/24** | 96/96 | 4/4 | **hueco**: 16:05 UTC, 400 del Geoportal |
+| mié 2026-11-25 | 24/24 | 24/24 | 24/24 | 24/24 | **95/96** | 4/4 | **hueco**: `estado` 20:45 UTC, sin conexión |
+| vie 2026-12-04 | 14/24 | 14/24 | 14/24 | 14/24 | 57/96 | 2/4 | parcial: datos sincronizados hasta las 14:00 UTC |
+
+**Huecos irrecuperables (para el Bloque 4).** Son **26 capturas** que ya no se pueden recuperar, porque no hay histórico público de tráfico ni de calidad del aire horaria:
+
+| Cuándo (UTC) | Fuentes | Error registrado |
+|---|---|---|
+| 31/10, 7/11, 14/11 y 21/11 (sábados) a las 23:05 | `espiras`, `tramos`, `aire`, `meteo` | `400 Failed to execute query` (ArcGIS) |
+| 22/11 (domingo) a las 16:05 | `espiras`, `tramos`, `aire`, `meteo` | `400 Failed to execute query` (ArcGIS) |
+| 11/11 a las 09:45, 11:30 y 13:45 | `estado` | `500 Error performing query operation` (ArcGIS) |
+| 11/11 a las 13:15 y 13:30 | `estado` | `ConnectionError`: el servidor cerró la conexión sin responder |
+| 25/11 a las 20:45 | `estado` | `ConnectionError`: no se pudo conectar con `geoportal.valencia.es` |
+
+- **Todos son fallos de la fuente.** No hay ninguna ejecución perdida por paradas del equipo: en cada hora del crontab hay una fila en el registro, con `ok=1` o con `ok=0` y el error. Cada fallo afectó solo a su fuente: el resto de fuentes de la misma hora se capturaron bien.
+- Los fallos de las 23:05 UTC de los sábados se repiten cada semana a la misma hora (00:05 en Valencia), lo que apunta a una tarea de mantenimiento del Geoportal (ver [Incidencias con las fuentes](#incidencias-con-las-fuentes)).
+- **Cómo tratarlos en el Bloque 4:** son horas sueltas. Se pueden dejar como nulas o interpolar con la hora anterior y la siguiente, y al calcular agregados diarios hay que tener en cuenta que esos días tienen 23 horas de datos (91 o 95 cuartos de hora en `estado`). Si un modelo necesita días completos, hay 28.
+- El primer día y el último se marcan como **parciales**, no como huecos: el recolector arrancó el 29/10 a las 18:49 UTC, y la última sincronización (5/12) llega hasta el 4/12 a las 14:00 UTC. El 4/12 se completará con la siguiente sincronización. El 29/10 tiene más capturas de `meteo` y `tramos` que horas por las pruebas de cron del Bloque 1.
+- La tabla se regenera tras cada `actualizar_raw.sh`. La recogida continúa hasta el final del curso, porque los Bloques 7, 9 y 11 siguen usando estos datos.
+
+![medir_huecos.py: huecos por fuente y día y validación contra el bucket](docs/img/b3-medir-huecos.png)
+
+En la captura se han filtrado las 26 líneas «Fallida» (`| grep -v Fallida`) para que quepa en pantalla. Esas mismas ejecuciones son las de la tabla de arriba.
+
+#### Zona trusted del P4: todavía no
+
+La práctica 07 no genera trusted para el P4. La zona raw ya está en Parquet, y la limpieza que hace falta es real: duplicados entre capturas de AEMET, formatos de hora distintos en el histórico, solape de 2021, valores imposibles y los huecos de arriba. Eso lo hará Spark en el Bloque 4, leyendo de `s3a://datalake/raw/urbano/`. La solución de referencia (`Proyecto4.md`) usa las capas `bruto`, `procesado` y `consolidado` en local. Equivalen a `raw`, `trusted` y `refined` del Data Lake.
+
+En el P1 sí hay zona trusted: allí se pasa de JSON a Parquet y se compara el tamaño (29,0 MB → 0,68 MB, −97,6 %). Esa comparativa y la justificación de `anyo` están en el [README del P1, Bloque 3](https://github.com/DCast-Alu/bigdata-p1-itaca#bloque-3--data-lake-en-minio-apartado-05-práctica-06-y-práctica-07-parte-a). En el P4 no tiene sentido repetirla, porque el recolector ya guarda en Parquet desde el primer día.
+
+#### Estructura del Data Lake
+
+El árbol completo (`docker compose run --rm mc tree local/datalake`) tiene 349 líneas, porque `raw/urbano` tiene una partición por día en cada fuente (37 × 6). No cabe en una captura, así que se muestra en dos niveles.
+
+**1. Todo el bucket, hasta el segundo nivel** (`mc tree --depth 2 local/datalake`). Se ven las zonas `raw`, `trusted` y `lakehouse`, y dentro de cada una el prefijo de cada proyecto: `urbano` (P4), `itaca` (P1) e `itaca-bd` (P2). El P4 solo tiene zona raw (ver arriba). Las líneas verdes del principio son el mensaje de `mc` al crear su configuración en un contenedor nuevo (`--rm`); no son un error.
+
+![mc tree --depth 2 del bucket datalake](docs/img/b3-mc-tree-datalake.png)
+
+**2. `raw/urbano` completo, con sus particiones** (`mc tree local/datalake/raw/urbano`). Para que quepa, un `awk` deja de cada fuente el primer día (`fecha=2026-10-29`) y el último (`fecha=2026-12-04`) y sustituye los 35 intermedios por «… 35 días más …». No falta ningún día: en las 6 fuentes están las 37 particiones, como se ve en la tabla de `mc du` de arriba. El histórico de aire está bajo `calidad_aire/historico/` con sus dos `origen=`, y el registro en `_registro/`.
+
+![mc tree de raw/urbano con las particiones fecha= y origen=](docs/img/b3-mc-tree-p4.png)
+
+#### Adaptaciones respecto al enunciado
+
+Las del despliegue (imagen `pgsty/minio`, `mc` como servicio del compose y no levantar `minio` desde el P4 si ya está en marcha) están en la tabla de [Despliegue](#despliegue-práctica-06). El resto:
+
+| Enunciado | Implementación | Motivo |
+|---|---|---|
+| Subir `data/raw/` a `raw/urbano/` | Se excluye `data/raw/nifi/` salvo con `--incluir-nifi` | Son los 1.211 JSON de la ampliación NiFi del Bloque 1. No forman parte de la estructura del recolector que fija el enunciado y repiten una captura de espiras que ya está en Parquet. |
+| La zona raw nunca se sobrescribe | `_registro/ejecuciones.csv` se reemplaza, pero solo si el local contiene todas las filas que ya hay en el bucket | Es un log que crece. Si se tratara como inmutable, el bucket se quedaría con el registro de la primera subida. La comprobación garantiza que nunca se pierde una ejecución registrada. |
+| (No lo fija el enunciado) Alternativa para el registro: activar el versionado del bucket | Versionado del bucket **desactivado** | El bucket `datalake` es compartido con el P1 y el P2: el versionado guardaría también todas las versiones de lo que ellos regeneran en `trusted/` y `lakehouse/`. |
+| `rsync` desde el servidor del recolector | Origen configurable en `.env` (`ORIGEN_RAW_P4`): SSH al Mac dedicado o una carpeta local (pendrive). Vacío = sin rsync | El «servidor» es un Mac doméstico y el equipo de trabajo está en clase, en otra red: no siempre hay SSH entre los dos. |
+| `actualizar_raw.sh`: rsync + `subir_raw.py` | Paso intermedio: copia aparte del `ejecuciones.csv` del servidor y **fusión** con `fusionar_registro.py` | El registro local tiene ejecuciones que el del servidor no tiene (las del Mac principal hasta el 2/11). Copiarlo encima las perdería. |
+| Zona trusted | No se genera en el P4 | La práctica 07 lo indica así: la limpieza real la hace Spark en el Bloque 4. |
+| Capas de `Proyecto4.md`: `bruto`, `procesado`, `consolidado` (en local) | `raw`, `trusted`, `refined` en MinIO | Son las mismas capas con los nombres del apartado 05. Ahora solo existe `raw/urbano/`. |
+
+#### Validación y tolerancia a errores
+
+Pruebas del 2/12/2026. Las que modifican datos se hicieron sobre una **copia**: 25 ficheros en una carpeta temporal (24 Parquet de meteo del 30/10 y el registro) y el prefijo temporal `pruebas/p4/` en el bucket, borrado después (26 objetos). Para eso se usó un envoltorio que importa `subir_raw` y `medir_huecos` y cambia la carpeta de origen, el prefijo y la clave del registro. **(S)** = fallo simulado sustituyendo una función, porque no se puede provocar de verdad sin romper MinIO. Los datos reales quedaron intactos.
+
+| Caso | Cómo se provocó | Resultado |
+|---|---|---|
+| Falta la contraseña | `MINIO_PASSWORD= python datalake/verificar_conexion.py` | «Falta MINIO_PASSWORD. Añádela a …/.env (ver .env.example…)», código 1 |
+| Contraseña incorrecta | `MINIO_PASSWORD=incorrecta123 python datalake/verificar_conexion.py` | «MinIO rechaza las credenciales: revisa MINIO_PASSWORD en .env…», código 1 |
+| MinIO inaccesible | `MINIO_ENDPOINT=http://localhost:9999` con `verificar_conexion.py` y `subir_raw.py` | «No se puede conectar con MinIO en http://localhost:9999. ¿Está arrancado? → docker compose up -d minio», código 1 |
+| MinIO parado | `docker stop bigdata-minio`, después `subir_raw.py` y `medir_huecos.py`, y `docker start bigdata-minio` | El mismo mensaje en los dos scripts, código 1; `docs/` sin tocar |
+| Primera subida a un prefijo vacío | Copia → `pruebas/p4/` | 25 nuevos (24 capturas + registro), validación de 25 objetos, código 0 |
+| Repetición | Segunda ejecución sobre la copia y sobre los datos reales | Copia: 0 nuevos / 25 ya existentes. Real: 0 nuevos / 713 ya existentes / 0 errores. Código 0 |
+| Captura modificada con el mismo nombre | Se añade un byte a un Parquet de la copia | «Ya existe y es DISTINTO, no se sobrescribe (raw es inmutable)», código 1; el objeto del bucket tiene el mismo ETag y tamaño antes y después |
+| Fichero fuera de la estructura | `meteo/municipal/notas.txt` y un `aire_*.parquet` dentro de `meteo/municipal/` | Los dos «Ignorado» con aviso (fuera de la estructura / fuente que no corresponde a la ruta), código 0 |
+| Registro con menos filas que el del bucket | Se quita la última fila del registro de la copia | «El registro local no contiene 1 ejecuciones que ya están en el Data Lake; NO se reemplaza. Fusiona antes…», código 1; el del bucket no cambia |
+| Registro que crece | Se añade una fila al registro de la copia | «Registro reemplazado (716 → 717 ejecuciones)», código 0 |
+| Subida que falla a mitad **(S)** | `upload_file` sustituido por una función que lanza `S3UploadFailedError` | Error en ese fichero, sigue con el resto, la validación indica lo que falta, código 1; 0 objetos escritos en esa partición |
+| Ctrl+C **(S)** | `upload_file` que lanza `KeyboardInterrupt` | «Interrumpido por el usuario: lo subido se queda…», código 130; la ejecución siguiente sube solo esa captura |
+| Registro vacío en el bucket | CSV vacío en `pruebas/p4/_registro/` + `medir_huecos.py` | «no tiene el formato esperado: No columns to parse from file», código 1 |
+| Registro con columnas incorrectas | CSV con columnas `fecha,fuente` | «El registro tiene columnas ['fecha', 'fuente'], se esperaban […]», código 1 |
+| Registro con una captura que no está en el bucket | Registro de prueba con una fila inventada | Validación: «meteo 2026-12-02 tiene 1 correctas en el registro y 0 Parquet en el bucket», código 1 |
+| Fusión: fichero inexistente / columnas incorrectas | `fusionar_registro.py /no/existe.csv` / un CSV `a,b` | «No se puede leer …» / «columnas ['a','b'], se esperaban …», código 1 |
+| Fusión con 1 fila nueva y repetición | Copia del registro con 1 fila más como «servidor» | «716 locales + 717 del servidor → 717 (1 nuevas, 0 conflictos)»; al repetir, «sin cambios», código 0 |
+| Origen del rsync inexistente | `ORIGEN_RAW_P4=/no/existe datalake/actualizar_raw.sh` | rsync «No such file or directory»; el script registra «ERROR: ha fallado el último paso… Se para» y sale con código 23, sin llegar a la fusión ni a la subida |
+
+- **Repetibilidad:** dos ejecuciones seguidas de `subir_raw.py` dan 0 nuevos en la segunda, tanto el 2/12 (735 objetos) como el 5/12 (7.020 objetos).
+- **Validación del resultado:** `subir_raw.py` comprueba al final que todo lo que debía subir está en el bucket. `medir_huecos.py` comprueba que cada partición tiene tantos Parquet como capturas correctas hay en el registro (222/222 el 5/12). Ningún objeto se ha sobrescrito: las 712 capturas del 2/12 siguen ahí y no se han vuelto a subir.
+- **Cadena completa:** `actualizar_raw.sh` (fusión + subida) → `subir_raw.py` repetido → `medir_huecos.py`, ejecutada el 5/12/2026 con los datos reales, con código 0 en los tres pasos.
+- **Entorno limpio:** `requirements.txt` instalado en un venv nuevo con Python 3.9.6: `pip install -r requirements.txt` y `pip check` sin errores, y `import boto3, pandas, pyarrow, requests, dotenv` correcto.
+- **Calidad del código:** los scripts de `datalake/` usan `logging` (no hay ningún `print`), capturan excepciones concretas (no hay ningún `except Exception`), devuelven 0, 1 o 130, y pyflakes no da avisos.

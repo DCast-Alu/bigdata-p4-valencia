@@ -1,6 +1,9 @@
-# Copia del compose de NiFi montado en clase (~/nifi-docker/compose.yaml), que es el que
-# se ejecuta. El enunciado propone 1.28.1; en clase se usó la 2.10.0.
-# La salida del flujo P4 queda en ./datos/p4_espiras y se copia después a data/raw/nifi/.
+# Servicios del P4:
+#  - nifi:  copia del compose de NiFi montado en clase (~/nifi-docker/compose.yaml), que es
+#           el que se ejecuta. El enunciado propone 1.28.1; en clase se usó la 2.10.0.
+#           La salida del flujo P4 queda en ./datos/p4_espiras y se copia después a data/raw/nifi/.
+#  - minio: Data Lake del Bloque 3 (bucket "datalake"), compartido con el P1.
+#  - mc:    cliente de MinIO, solo bajo demanda (docker compose run --rm mc ...).
 services:
   nifi:
     image: apache/nifi:2.10.0
@@ -15,5 +18,39 @@ services:
       - nifi-data:/opt/nifi/nifi-current/conf
       - ./datos:/opt/nifi/datos
 
+  # El enunciado usa minio/minio:latest, pero MinIO retiró sus imágenes de Docker Hub
+  # en septiembre de 2026; se usa el fork comunitario pgsty/minio con versión fijada.
+  # Contenedor, volumen y red con nombre fijo: se comparten con el P1.
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    container_name: bigdata-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"   # API S3
+      - "9001:9001"   # consola web
+    environment:
+      - MINIO_ROOT_USER=admin
+      - MINIO_ROOT_PASSWORD=${MINIO_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    networks:
+      - bigdata-net
+
+  # Cliente mc (no arranca con "up": docker compose run --rm mc ...)
+  mc:
+    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z
+    profiles: ["herramientas"]
+    environment:
+      - MC_HOST_local=http://admin:${MINIO_PASSWORD}@minio:9000
+    networks:
+      - bigdata-net
+
 volumes:
   nifi-data:
+  minio-data:
+    name: bigdata-minio-data
+
+networks:
+  bigdata-net:
+    name: bigdata-net
