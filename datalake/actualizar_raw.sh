@@ -8,7 +8,7 @@
 #   3. Subida incremental a MinIO (datalake/subir_raw.py): solo lo que falta.
 #
 # El origen va en .env, en ORIGEN_RAW_P4 (ver .env.example). Puede ser:
-#   - el servidor por SSH:  DiegoC@nombre-mac.local:bigdata/bigdata-p4-valencia/data/raw
+#   - el servidor por SSH:  adminnuevo@nombre-mac.local:bigdata/bigdata-p4-valencia/data/raw
 #   - una carpeta local, por ejemplo el pendrive:  /Volumes/PENDRIVE/raw
 # Si está vacío se salta el rsync y solo se sube lo que ya hay en data/raw/.
 #
