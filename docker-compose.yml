@@ -1,6 +1,8 @@
 # Servicios del P4:
-#  - nifi:  copia del compose de NiFi montado en clase (~/nifi-docker/compose.yaml), que es
-#           el que se ejecuta. El enunciado propone 1.28.1; en clase se usó la 2.10.0.
+#  - nifi:  copia del compose de NiFi montado en clase (~/nifi-docker/compose.yaml), con el que
+#           se ejecutó el flujo. Desde el 9/12/2026 ese contenedor se llama bigdata-nifi-b1 y
+#           "bigdata-nifi" lo crea el compose del P1 (ver README, "Ampliación: Apache NiFi"):
+#           no levantar este servicio mientras exista aquel. El enunciado propone 1.28.1; en clase se usó la 2.10.0.
 #           La salida del flujo P4 queda en ./datos/p4_espiras y se copia después a data/raw/nifi/.
 #  - minio: Data Lake del Bloque 3 (bucket "datalake"), compartido con el P1.
 #  - mc:    cliente de MinIO, solo bajo demanda (docker compose run --rm mc ...).
