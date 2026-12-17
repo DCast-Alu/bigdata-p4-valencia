@@ -1,0 +1,9 @@
+15:56:47 INFO    etl.aemet: Limpieza de AEMET 8416
+15:56:50 INFO    etl.datalake: Leídos 180 fichero(s) de s3://datalake/raw/urbano/meteo/aemet: 2161 filas
+15:56:50 INFO    etl: Validación correcta: meteo_aemet: leídas 2161 − duplicados 1076 = 1085 limpias
+15:56:50 INFO    etl: Validación correcta: meteo_aemet: sin duplicados por ['hora_utc']
+15:56:50 INFO    etl: Validación correcta: calendario horario sin saltos
+15:56:50 INFO    etl.datalake: -> s3://datalake/trusted/urbano/meteo_aemet (1085 filas)
+15:56:50 INFO    etl.calidad: Métricas meteo_aemet: {'filas_leidas': 2161, 'duplicados': 1076, 'valores_anulados': 0, 'horas_observada': 1085, 'filas_limpias': 1085}
+15:56:50 INFO    etl.datalake: -> s3://datalake/refined/urbano/calidad_datos/fuente=meteo_aemet (5 filas)
+15:56:50 INFO    etl: Terminado correctamente

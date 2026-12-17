@@ -1,0 +1,10 @@
+15:55:51 INFO    etl.aire_historico: Limpieza del histórico de aire
+15:55:52 INFO    etl.datalake: Leídos 22 fichero(s) de s3://datalake/raw/urbano/calidad_aire/historico: 650506 filas
+15:55:56 INFO    etl: Validación correcta: todas las estaciones tienen código
+15:55:56 INFO    etl: Validación correcta: calidad_aire_historico: sin duplicados por ['estacion_codigo', 'hora_utc']
+15:55:56 INFO    etl: Validación correcta: calidad_aire_historico: leídas 650506 − fechas inválidas 0 − duplicados 96360 = 554146 limpias
+15:55:56 INFO    etl.datalake: -> s3://datalake/trusted/urbano/calidad_aire_historico (554146 filas)
+15:55:56 INFO    etl.calidad: Métricas calidad_aire_historico: {'filas_leidas': 650506, 'fechas_corregidas': 234960, 'fechas_invalidas': 0, 'valores_anulados': 388, 'duplicados': 96360, 'filas_limpias': 554146}
+15:55:56 INFO    etl.datalake: -> s3://datalake/refined/urbano/calidad_datos/fuente=calidad_aire_historico (6 filas)
+15:55:56 INFO    etl.aire_historico: Histórico: 554146 filas, 234960 fechas corregidas, 96360 duplicados
+15:55:56 INFO    etl: Terminado correctamente

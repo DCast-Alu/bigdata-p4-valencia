@@ -1,0 +1,22 @@
+15:55:56 INFO    etl.capturas: Limpieza de espiras
+15:56:09 INFO    etl.datalake: Leídos 1068 fichero(s) de s3://datalake/raw/urbano/trafico/espiras: 1291482 filas
+15:56:12 INFO    etl: Validación correcta: espiras: sin duplicados por ['idpm', 'hora_utc']
+15:56:12 INFO    etl: Validación correcta: espiras: leídas 1291482 − sin_dato 278230 − caducadas 14468 − duplicados 3973 = 994811 limpias
+15:56:12 INFO    etl.datalake: -> s3://datalake/trusted/urbano/espiras (994811 filas)
+15:56:12 INFO    etl.calidad: Métricas espiras: {'filas_leidas': 1291482, 'sin_dato': 278230, 'caducadas': 14468, 'duplicados': 3973, 'filas_limpias': 994811, 'horas_sin_dato': 30}
+15:56:12 INFO    etl.datalake: -> s3://datalake/refined/urbano/calidad_datos/fuente=espiras (6 filas)
+15:56:12 INFO    etl.capturas: Limpieza de aire en tiempo real (capa 156)
+15:56:29 INFO    etl.datalake: Leídos 1069 fichero(s) de s3://datalake/raw/urbano/calidad_aire/estaciones: 11759 filas
+15:56:29 INFO    etl: Validación correcta: aire_estaciones: sin duplicados por ['estacion_codigo', 'hora_utc']
+15:56:29 INFO    etl: Validación correcta: aire_estaciones: leídas 11759 − duplicados 1055 = 10704 limpias
+15:56:29 INFO    etl.datalake: -> s3://datalake/trusted/urbano/aire_estaciones (10704 filas)
+15:56:29 INFO    etl.calidad: Métricas aire_estaciones: {'filas_leidas': 11759, 'duplicados': 1055, 'valores_anulados': 0, 'filas_limpias': 10704}
+15:56:29 INFO    etl.datalake: -> s3://datalake/refined/urbano/calidad_datos/fuente=aire_estaciones (4 filas)
+15:56:29 INFO    etl.capturas: Limpieza de meteo municipal (capa 157)
+15:56:46 INFO    etl.datalake: Leídos 1075 fichero(s) de s3://datalake/raw/urbano/meteo/municipal: 5375 filas
+15:56:46 INFO    etl: Validación correcta: meteo_municipal: sin duplicados por ['estacion_codigo', 'hora_utc']
+15:56:46 INFO    etl: Validación correcta: meteo_municipal: leídas 5375 − duplicados 432 = 4943 limpias
+15:56:46 INFO    etl.datalake: -> s3://datalake/trusted/urbano/meteo_municipal (4943 filas)
+15:56:46 INFO    etl.calidad: Métricas meteo_municipal: {'filas_leidas': 5375, 'duplicados': 432, 'valores_anulados': 0, 'filas_limpias': 4943}
+15:56:46 INFO    etl.datalake: -> s3://datalake/refined/urbano/calidad_datos/fuente=meteo_municipal (4 filas)
+15:56:46 INFO    etl: Terminado correctamente

@@ -1,0 +1,52 @@
+17:35:53 INFO    etl.datalake: Leídos 1068 fichero(s) de s3://datalake/raw/urbano/trafico/espiras: 1291482 filas
+/Users/diegoc/bigdata/bigdata-p4-valencia/comun/datalake.py:137: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
+  return pd.concat(trozos, ignore_index=True)
+17:36:08 INFO    etl.datalake: Leídos 1069 fichero(s) de s3://datalake/raw/urbano/calidad_aire/estaciones: 11759 filas
+17:36:11 INFO    etl.datalake: Leídos 180 fichero(s) de s3://datalake/raw/urbano/meteo/aemet: 2161 filas
+17:36:11 INFO    etl: Validación correcta: espiras: leídas 1291482 − sin_fecha 230520 − caducadas 15036 − duplicadas 3050 − sin_dato 47052 = 995824 limpias
+17:36:12 INFO    etl: Validación correcta: calidad_aire: sin duplicados por ['estacion', 'hora_utc']
+17:36:12 INFO    etl: Validación correcta: calidad_aire: leídas 11759 − sin_fecha 0 − duplicadas 1055 = 10704 limpias
+17:36:12 INFO    etl.urbano: Calidad del aire: 0 valores fuera de rango anulados
+17:36:12 INFO    etl: Validación correcta: meteo: leídas 2161 − sin_fecha 0 − duplicadas 1076 = 1085 limpias
+17:36:12 INFO    etl.urbano: Meteo: 0 valores fuera de rango anulados
+17:36:12 INFO    etl: Validación correcta: el cruce conserva las 1045 horas de tráfico
+17:36:12 INFO    etl.urbano: Distribución de intensidad_media:
+count    1045.0
+mean      431.0
+std       282.3
+min         0.0
+25%       124.4
+50%       491.8
+75%       677.0
+max       944.2
+17:36:12 INFO    etl: Validación correcta: los dos indicadores suman todas las horas
+17:36:12 INFO    etl.urbano: Tráfico frente a calidad del aire:
+nivel_trafico  no2_medio  pm10_medio  horas  horas_con_no2
+         Alto       28.0        20.0     89             85
+         Bajo       17.5        20.6    467            437
+        Medio       25.2        20.8    489            454
+17:36:12 INFO    etl.urbano: Resumen diario (20 primeras filas):
+     fecha  intensidad_media  no2_medio  pm10_medio  temperatura_maxima  temperatura_minima  precipitacion_mm  horas_trafico  horas_meteo
+2026-10-29             413.5       25.4        23.2                25.5                15.5               0.0              5           18
+2026-10-30             528.3       19.0        23.6                24.5                17.3               0.0             24           24
+2026-10-31              92.0       16.1        19.4                21.2                17.2               2.1             23           24
+2026-11-01              83.2       16.6        16.0                26.1                14.6               0.0             24           24
+2026-11-02             471.4       24.6        18.8                23.3                13.9               0.0             24           24
+2026-11-03             470.4       18.6        23.0                19.4                13.7               0.0             24           24
+2026-11-04             515.2       18.4        20.1                16.9                13.4               0.0             21           24
+2026-11-05             642.2       32.7        19.2                19.8                13.6               4.2             17           24
+2026-11-06             515.3       27.7        22.3                22.7                12.4               0.0             24           24
+2026-11-07             396.3       19.7        24.0                21.8                14.6               0.0             24           24
+2026-11-08             328.8       19.4        25.4                20.7                14.1               0.0             24           24
+2026-11-09             467.7       28.7        25.2                21.3                16.6               0.1             24           24
+2026-11-10             478.3       28.0        24.2                25.6                15.8               0.0             24           24
+2026-11-11             427.6       22.1        18.6                24.0                16.4               6.6             24           24
+2026-11-12             495.4        9.3        12.0                24.4                15.7               1.5             24           24
+2026-11-13             513.4       12.1        10.3                24.4                17.1               0.0             24           24
+2026-11-14             398.3        9.2        10.0                24.5                17.1               0.0             24           24
+2026-11-15             322.7        7.4         8.4                22.6                16.3               0.0             24           24
+2026-11-16             462.3       13.2         9.8                24.6                15.8               0.0             24           24
+2026-11-17             466.4        9.7        14.1                22.2                16.7               0.0             24           24
+17:36:12 INFO    etl.datalake: -> s3://datalake/refined/urbano/trafico_vs_calidad_aire (3 filas)
+17:36:12 INFO    etl.datalake: -> s3://datalake/refined/urbano/resumen_diario (46 filas)
+17:36:12 INFO    etl: Terminado correctamente

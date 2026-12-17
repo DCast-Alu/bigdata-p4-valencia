@@ -1,0 +1,28 @@
+15:56:50 INFO    etl.indicadores: Indicadores del histórico de aire
+15:56:50 INFO    etl.datalake: Leídos 8 fichero(s) de s3://datalake/trusted/urbano/calidad_aire_historico: 554146 filas
+15:56:52 INFO    etl.datalake: -> s3://datalake/refined/urbano/aire_perfil_horario (2184 filas)
+15:56:52 INFO    etl.datalake: -> s3://datalake/refined/urbano/aire_superaciones_no2 (2 filas)
+15:56:52 INFO    etl.datalake: -> s3://datalake/refined/urbano/aire_medias_mensuales (759 filas)
+15:56:52 INFO    etl.datalake: -> s3://datalake/refined/urbano/aire_dias_pm10 (31 filas)
+15:56:52 INFO    etl.indicadores: NO2 medio por día de la semana (0 = lunes): {0: 24.4, 1: 26.1, 2: 26.4, 3: 26.8, 4: 26.3, 5: 20.0, 6: 16.1}
+15:56:52 INFO    etl.indicadores: Cruce tráfico × aire × meteo
+15:56:53 INFO    etl.datalake: Leídos 46 fichero(s) de s3://datalake/trusted/urbano/espiras: 994811 filas
+15:56:53 INFO    etl.datalake: Leídos 44 fichero(s) de s3://datalake/trusted/urbano/aire_estaciones: 10704 filas
+15:56:54 INFO    etl.datalake: Leídos 44 fichero(s) de s3://datalake/trusted/urbano/meteo_municipal: 4943 filas
+15:56:54 INFO    etl.datalake: Leídos 46 fichero(s) de s3://datalake/trusted/urbano/meteo_aemet: 1085 filas
+15:56:54 INFO    etl.datalake: -> s3://datalake/trusted/urbano/referencia_punto_estacion (988 filas)
+15:56:55 INFO    etl.datalake: -> s3://datalake/trusted/urbano/referencia_punto_meteo (988 filas)
+15:56:55 INFO    etl.datalake: Leídos 1 fichero(s) de s3://datalake/trusted/urbano/referencia_punto_estacion: 988 filas
+15:56:55 INFO    etl: Validación correcta: referencia_punto_estacion: 988 espiras, todas en trusted/urbano/espiras y con estación
+15:56:55 INFO    etl.datalake: Leídos 1 fichero(s) de s3://datalake/trusted/urbano/referencia_punto_meteo: 988 filas
+15:56:55 INFO    etl: Validación correcta: referencia_punto_meteo: 988 espiras, todas en trusted/urbano/espiras y con estación
+15:56:55 INFO    etl: Validación correcta: las 988 espiras tienen estación de aire y de meteo
+15:56:55 INFO    etl.datalake: -> s3://datalake/refined/urbano/trafico_aire_meteo_horario (11465 filas)
+15:56:55 INFO    etl.datalake: -> s3://datalake/refined/urbano/trafico_por_franja (55 filas)
+15:56:55 INFO    etl.datalake: -> s3://datalake/refined/urbano/trafico_no2_por_tramo (44 filas)
+15:56:55 INFO    etl.datalake: -> s3://datalake/refined/urbano/trafico_lluvia (10 filas)
+15:56:55 INFO    etl.indicadores: Horas de tráfico en el cruce: 1045 (con NO2: 976, con meteo observada: 1042)
+15:56:55 INFO    etl.indicadores: Días de tráfico en el cruce: 46
+15:56:55 INFO    etl.indicadores: Distancia espira→estación de aire: mediana 845 m, máxima 2732 m; espiras asignadas 988/988
+15:56:55 INFO    etl.indicadores: Distancia espira→estación de meteo: mediana 1808 m, máxima 4582 m; espiras asignadas 988/988
+15:56:55 INFO    etl: Terminado correctamente
